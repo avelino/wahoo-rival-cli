@@ -21,10 +21,16 @@ pub struct ScanDevice {
     pub candidate: bool,
 }
 
-/// Filters and sorts scan results: candidates first, then strongest signal.
+/// Filters and sorts scan results: candidates first, by tier, then strongest signal.
 pub fn scan_devices(devices: &[DeviceInfo], all: bool) -> Vec<ScanDevice> {
-    let mut list: Vec<ScanDevice> = devices
-        .iter()
+    let mut sorted: Vec<&DeviceInfo> = devices.iter().collect();
+    sorted.sort_by_key(|device| {
+        let tier = protocol::tier(device);
+        // `None` orders before `Some`, so non-candidates need their own key.
+        (tier.is_none(), tier, Reverse(device.rssi))
+    });
+    sorted
+        .into_iter()
         .map(|device| ScanDevice {
             name: device.display_name().map(str::to_string),
             id: device.id.clone(),
@@ -33,9 +39,7 @@ pub fn scan_devices(devices: &[DeviceInfo], all: bool) -> Vec<ScanDevice> {
             candidate: protocol::tier(device).is_some(),
         })
         .filter(|device| all || device.candidate)
-        .collect();
-    list.sort_by_key(|device| (!device.candidate, Reverse(device.rssi)));
-    list
+        .collect()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -143,6 +147,9 @@ pub struct DescriptorReport {
 pub struct ValueReport {
     pub hex: String,
     pub utf8: Option<String>,
+    /// Text output only, so the JSON schema does not change.
+    #[serde(skip)]
+    pub decoded: Option<String>,
 }
 
 impl ServiceReport {
@@ -188,6 +195,7 @@ impl CharacteristicReport {
             Ok(bytes) => {
                 self.value = Some(ValueReport {
                     utf8: protocol::decode_text(&bytes),
+                    decoded: protocol::decode_value(self.uuid, &bytes),
                     hex: hex::encode(bytes),
                 });
             }
@@ -302,6 +310,9 @@ fn write_characteristic(out: &mut impl Write, entry: &CharacteristicReport) -> i
         if let Some(text) = &value.utf8 {
             writeln!(out, "    value utf8 {}", protocol::escape_control(text))?;
         }
+        if let Some(decoded) = &value.decoded {
+            writeln!(out, "    value decoded {decoded}")?;
+        }
     }
     if let Some(error) = &entry.read_error {
         writeln!(out, "    read failed: {error}")?;
@@ -377,6 +388,47 @@ mod tests {
         };
         assert_eq!(ids(false), ["near", "far", "unknown"]);
         assert_eq!(ids(true), ["near", "far", "unknown", "loud"]);
+    }
+
+    #[test]
+    fn scan_ranks_the_rival_above_stronger_wahoo_devices() {
+        let mut vendor = device("vendor", "Sensor", Some(-10));
+        vendor.services = vec![
+            protocol::parse_uuid("a026ee01-0a7d-4ab3-97fa-f1500f9feb8b").expect("valid test UUID"),
+        ];
+        let mut ee06 = device("ee06", "Sensor", Some(-80));
+        ee06.services = vec![protocol::RIVAL_SERVICE];
+        let devices = [
+            vendor,
+            device("brand", "WAHOO", Some(-20)),
+            ee06,
+            device("watch", "ELEMNT RIVAL", Some(-90)),
+        ];
+        let ids: Vec<String> = scan_devices(&devices, false)
+            .into_iter()
+            .map(|d| d.id)
+            .collect();
+        assert_eq!(ids, ["watch", "ee06", "brand", "vendor"]);
+    }
+
+    #[test]
+    fn inspect_text_decodes_values_and_json_does_not() {
+        for (short, byte, line) in [
+            (0x2a19, 0x40, "value decoded 64%"),
+            (0x2a38, 0x02, "value decoded Wrist"),
+        ] {
+            let mut service = ServiceReport::new(&sample_service());
+            let entry = &mut service.characteristics[0];
+            entry.uuid = uuid_from_u16(short);
+            entry.set_read(Ok(vec![byte]));
+            let mut out = Vec::new();
+            assert!(write_characteristic(&mut out, entry).is_ok());
+            assert!(String::from_utf8_lossy(&out).contains(line), "{line}");
+
+            let value = serde_json::to_value(&entry.value).expect("serializable");
+            let keys: Vec<&String> = value.as_object().expect("object").keys().collect();
+            assert_eq!(keys, ["hex", "utf8"]);
+        }
     }
 
     #[test]

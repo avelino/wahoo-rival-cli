@@ -19,6 +19,18 @@ pub const BATTERY_SERVICE: u16 = 0x180f;
 const SYSTEM_ID: u16 = 0x2a23;
 const PNP_ID: u16 = 0x2a50;
 const BATTERY_LEVEL: u16 = 0x2a19;
+const BODY_SENSOR_LOCATION: u16 = 0x2a38;
+
+/// Vendor service of the ELEMNT RIVAL. The KICKR SNAP exposes it too.
+pub const RIVAL_SERVICE: Uuid = wahoo(0xa026_ee06);
+/// NOTIFY channels of `RIVAL_SERVICE`. The role of each one is unknown.
+pub const RIVAL_CHANNELS: [Uuid; 5] = [
+    wahoo(0xa026_e019),
+    wahoo(0xa026_e01c),
+    wahoo(0xa026_e022),
+    wahoo(0xa026_e023),
+    wahoo(0xa026_e036),
+];
 
 /// `(service, characteristic)` pairs read by `info`.
 pub const INFO_FIELDS: [(u16, u16); 9] = [
@@ -74,7 +86,9 @@ const fn wahoo_char(prefix: u32, name: &'static str) -> Known {
     known(wahoo(prefix), name, AttributeKind::Characteristic)
 }
 
-/// Vendor entries come from Wahoo trainers and fans, not from the RIVAL.
+/// The ee06 service and its five channels are confirmed on an ELEMNT RIVAL
+/// (hardware revision 6, firmware 1.57.8). The other vendor entries come from
+/// Wahoo trainers and fans.
 static KNOWN: &[Known] = &[
     sig_service(DEVICE_INFORMATION, "Device Information"),
     sig_char(SYSTEM_ID, "System ID"),
@@ -89,7 +103,7 @@ static KNOWN: &[Known] = &[
     sig_char(BATTERY_LEVEL, "Battery Level"),
     sig_service(0x180d, "Heart Rate"),
     sig_char(0x2a37, "Heart Rate Measurement"),
-    sig_char(0x2a38, "Body Sensor Location"),
+    sig_char(BODY_SENSOR_LOCATION, "Body Sensor Location"),
     sig_service(0x1814, "Running Speed and Cadence"),
     sig_char(0x2a53, "RSC Measurement"),
     sig_char(0x2a54, "RSC Feature"),
@@ -105,8 +119,12 @@ static KNOWN: &[Known] = &[
     wahoo_char(0xa026_e005, "Wahoo trainer control"),
     wahoo_service(0xa026_ee0b, "Wahoo advanced FTMS"),
     wahoo_char(0xa026_e037, "Wahoo vendor characteristic e037"),
-    wahoo_service(0xa026_ee06, "Wahoo vendor service ee06"),
-    wahoo_char(0xa026_e023, "Wahoo vendor characteristic e023"),
+    wahoo_service(0xa026_ee06, "Wahoo ELEMNT RIVAL vendor service ee06"),
+    wahoo_char(0xa026_e019, "Wahoo RIVAL channel e019 (role unknown)"),
+    wahoo_char(0xa026_e01c, "Wahoo RIVAL channel e01c (role unknown)"),
+    wahoo_char(0xa026_e022, "Wahoo RIVAL channel e022 (role unknown)"),
+    wahoo_char(0xa026_e023, "Wahoo RIVAL channel e023 (role unknown)"),
+    wahoo_char(0xa026_e036, "Wahoo RIVAL channel e036 (role unknown)"),
     wahoo_service(0xa026_ee07, "Wahoo Fitness Trainer Control"),
     wahoo_service(0xa026_ee0c, "Wahoo vendor service ee0c"),
     wahoo_char(0xa026_e038, "Wahoo vendor characteristic e038"),
@@ -194,6 +212,9 @@ impl DeviceInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Tier {
     Watch,
+    /// Advertises `RIVAL_SERVICE`. Below `Watch` so a trainer that also has it
+    /// does not make a named RIVAL ambiguous.
+    WatchService,
     Brand,
     VendorService,
 }
@@ -202,6 +223,8 @@ pub fn tier(device: &DeviceInfo) -> Option<Tier> {
     let named = |keywords: [&str; 2]| keywords.iter().any(|k| device.name_contains(k));
     if named(["RIVAL", "RNNR"]) {
         Some(Tier::Watch)
+    } else if device.services.contains(&RIVAL_SERVICE) {
+        Some(Tier::WatchService)
     } else if named(["ELEMNT", "WAHOO"]) {
         Some(Tier::Brand)
     } else if device.services.iter().copied().any(is_vendor_service) {
@@ -324,6 +347,34 @@ fn decode_pnp_id(bytes: &[u8]) -> Option<String> {
     ))
 }
 
+fn decode_body_sensor_location(bytes: &[u8]) -> Option<String> {
+    let &[code] = bytes else {
+        return None;
+    };
+    let location = match code {
+        0x00 => "Other",
+        0x01 => "Chest",
+        0x02 => "Wrist",
+        0x03 => "Finger",
+        0x04 => "Hand",
+        0x05 => "Ear Lobe",
+        0x06 => "Foot",
+        _ => return Some(format!("reserved (0x{code:02x})")),
+    };
+    Some(location.to_string())
+}
+
+/// Meaning of a binary characteristic value, shown by `inspect` text output.
+pub fn decode_value(uuid: Uuid, bytes: &[u8]) -> Option<String> {
+    if uuid == uuid_from_u16(BATTERY_LEVEL) {
+        decode_battery(bytes)
+    } else if uuid == uuid_from_u16(BODY_SENSOR_LOCATION) {
+        decode_body_sensor_location(bytes)
+    } else {
+        None
+    }
+}
+
 /// Human value for a characteristic read by `info`. `None` means show hex only.
 pub fn decode_info(uuid: Uuid, bytes: &[u8]) -> Option<String> {
     if uuid == uuid_from_u16(BATTERY_LEVEL) {
@@ -396,6 +447,55 @@ mod tests {
         assert_eq!(tier(&other), None, "a characteristic is not a service");
         other.services = vec![uuid("a026ee01-0a7d-4ab3-97fa-f1500f9feb8b")];
         assert_eq!(tier(&other), Some(Tier::VendorService));
+    }
+
+    #[test]
+    fn rival_service_ranks_above_other_wahoo_devices() {
+        let mut unnamed = device("AB-1", "Sensor");
+        unnamed.services = vec![uuid("a026ee06-0a7d-4ab3-97fa-f1500f9feb8b")];
+        assert_eq!(tier(&unnamed), Some(Tier::WatchService));
+        assert!(Tier::WatchService < Tier::Brand);
+        assert!(Tier::WatchService < Tier::VendorService);
+
+        let mut trainer = device("AB-2", "WAHOO KICKR");
+        trainer.services = unnamed.services.clone();
+        let watch = device("AB-3", "ELEMNT RIVAL");
+        assert_eq!(tier(&watch), Some(Tier::Watch));
+        let devices = [trainer, watch];
+        let best = select_device(&devices, &Selector::Best);
+        assert_eq!(best.map(|d| d.id.as_str()), Ok("AB-3"));
+    }
+
+    #[test]
+    fn classifies_rival_vendor_uuids() {
+        let cases = [
+            ("a026ee06", "Wahoo ELEMNT RIVAL vendor service ee06"),
+            ("a026e019", "Wahoo RIVAL channel e019 (role unknown)"),
+            ("a026e01c", "Wahoo RIVAL channel e01c (role unknown)"),
+            ("a026e022", "Wahoo RIVAL channel e022 (role unknown)"),
+            ("a026e023", "Wahoo RIVAL channel e023 (role unknown)"),
+            ("a026e036", "Wahoo RIVAL channel e036 (role unknown)"),
+        ];
+        for (prefix, name) in cases {
+            let found = classify(uuid(&format!("{prefix}-0a7d-4ab3-97fa-f1500f9feb8b")));
+            assert_eq!(found.class, Class::WahooVendor, "{prefix}");
+            assert_eq!(found.name, Some(name));
+        }
+    }
+
+    #[test]
+    fn decodes_binary_values() {
+        let battery = uuid_from_u16(BATTERY_LEVEL);
+        assert_eq!(decode_value(battery, &[0x40]), Some("64%".to_string()));
+        let location = uuid_from_u16(BODY_SENSOR_LOCATION);
+        assert_eq!(decode_value(location, &[0x02]), Some("Wrist".to_string()));
+        assert_eq!(
+            decode_value(location, &[0x07]),
+            Some("reserved (0x07)".to_string())
+        );
+        assert_eq!(decode_value(location, &[]), None);
+        assert_eq!(decode_value(location, &[2, 2]), None);
+        assert_eq!(decode_value(uuid_from_u16(0x2a54), &[0, 0]), None);
     }
 
     #[test]

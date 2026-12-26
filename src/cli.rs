@@ -26,6 +26,10 @@ pub enum Command {
     /// Dump every GATT service, characteristic and descriptor
     Inspect(InspectArgs),
     /// Print notifications and indications
+    ///
+    /// By default, a device with the RIVAL ee06 service is monitored on the
+    /// NOTIFY characteristics of that service only. Any other device is
+    /// monitored on every NOTIFY and INDICATE characteristic.
     Monitor(MonitorArgs),
 }
 
@@ -107,6 +111,10 @@ pub struct MonitorArgs {
         value_parser = protocol::parse_uuid,
     )]
     pub characteristic: Option<Uuid>,
+
+    /// Subscribe to every NOTIFY and INDICATE characteristic, not only ee06
+    #[arg(long, conflicts_with = "characteristic")]
+    pub all: bool,
 
     /// Seconds to listen
     #[arg(
@@ -200,7 +208,12 @@ mod tests {
             panic!("monitor did not parse");
         };
         assert_eq!(args.duration, 30);
-        assert!(args.characteristic.is_none() && !args.json);
+        assert!(args.characteristic.is_none() && !args.all && !args.json);
+
+        let Ok(Command::Monitor(args)) = parse(&["monitor", "--all"]) else {
+            panic!("monitor did not parse");
+        };
+        assert!(args.all);
 
         let argv = ["monitor", "--char", "2A37", "--duration", "60", "--json"];
         let Ok(Command::Monitor(args)) = parse(&argv) else {
@@ -219,7 +232,7 @@ mod tests {
 
     #[test]
     fn invalid_input_is_rejected() {
-        let cases: [&[&str]; 7] = [
+        let cases: [&[&str]; 8] = [
             &[],
             &["write"],
             &["scan", "--timeout", "0"],
@@ -227,6 +240,7 @@ mod tests {
             &["info", "--name", ""],
             &["info", "--name", "a", "--id", "b"],
             &["monitor", "--char", "zzzz"],
+            &["monitor", "--all", "--char", "2a37"],
         ];
         for args in cases {
             assert!(parse(args).is_err(), "{args:?} should fail");

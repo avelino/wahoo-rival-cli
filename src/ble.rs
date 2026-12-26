@@ -176,7 +176,7 @@ async fn find(args: &DeviceArgs, verbose: bool) -> Result<Found> {
     let id = protocol::select_device(&infos, &selector)?.id.clone();
     let candidates = infos.iter().filter(|d| protocol::tier(d).is_some()).count();
     if selector == Selector::Best && candidates > 1 {
-        eprintln!("note: {candidates} candidates seen, picked the closest name match");
+        eprintln!("note: {candidates} candidates seen, picked the closest match");
     }
     found
         .into_iter()

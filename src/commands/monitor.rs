@@ -22,7 +22,9 @@ pub async fn run(args: MonitorArgs, verbose: bool) -> Result<()> {
 
 /// Ctrl-C is a normal way to stop, so it ends in success.
 async fn monitor(session: &Session, args: &MonitorArgs) -> Result<()> {
-    let targets = select_targets(&session.services(), args.characteristic)?;
+    let selection = Selection::new(args.characteristic, args.all);
+    let (targets, description) = select_targets(&session.services(), selection)?;
+    eprintln!("monitoring {description}");
     let mut subscribed = Vec::new();
     let result = tokio::select! {
         signal = tokio::signal::ctrl_c() => signal.context("could not listen for Ctrl-C"),
@@ -38,25 +40,75 @@ async fn monitor(session: &Session, args: &MonitorArgs) -> Result<()> {
     result
 }
 
-fn select_targets(services: &BTreeSet<Service>, only: Option<Uuid>) -> Result<Vec<Characteristic>> {
+#[derive(Debug, Clone, Copy)]
+enum Selection {
+    /// The ee06 NOTIFY channels, or everything on a device without ee06.
+    Default,
+    All,
+    Only(Uuid),
+}
+
+impl Selection {
+    fn new(only: Option<Uuid>, all: bool) -> Self {
+        match only {
+            Some(uuid) => Self::Only(uuid),
+            None if all => Self::All,
+            None => Self::Default,
+        }
+    }
+}
+
+/// Returns the characteristics to subscribe to and a short description of the set.
+fn select_targets(
+    services: &BTreeSet<Service>,
+    selection: Selection,
+) -> Result<(Vec<Characteristic>, String)> {
+    let rival = services.iter().any(|s| s.uuid == protocol::RIVAL_SERVICE);
+    let rival_only = matches!(selection, Selection::Default) && rival;
     let wanted: Vec<&Characteristic> = services
         .iter()
+        .filter(|service| !rival_only || service.uuid == protocol::RIVAL_SERVICE)
         .flat_map(|service| &service.characteristics)
-        .filter(|c| only.is_none_or(|uuid| c.uuid == uuid))
+        .filter(|c| match selection {
+            Selection::Only(uuid) => c.uuid == uuid,
+            Selection::Default | Selection::All => true,
+        })
         .collect();
-    if let (Some(uuid), true) = (only, wanted.is_empty()) {
+    if let (Selection::Only(uuid), true) = (selection, wanted.is_empty()) {
         bail!("characteristic {uuid} not found on this device");
     }
-    let notifying = CharPropFlags::NOTIFY | CharPropFlags::INDICATE;
+    let flags = if rival_only {
+        CharPropFlags::NOTIFY
+    } else {
+        CharPropFlags::NOTIFY | CharPropFlags::INDICATE
+    };
     let targets: Vec<Characteristic> = wanted
         .into_iter()
-        .filter(|c| c.properties.intersects(notifying))
+        .filter(|c| c.properties.intersects(flags))
         .cloned()
         .collect();
     if targets.is_empty() {
+        if rival_only {
+            bail!("nothing to monitor: service ee06 has no NOTIFY characteristic, try --all");
+        }
         bail!("nothing to monitor: no NOTIFY or INDICATE characteristic selected");
     }
-    Ok(targets)
+    let count = targets.len();
+    let description = match selection {
+        Selection::Only(uuid) => format!("characteristic {uuid}"),
+        _ if rival_only => {
+            let known = targets
+                .iter()
+                .filter(|c| protocol::RIVAL_CHANNELS.contains(&c.uuid))
+                .count();
+            format!(
+                "service ee06 only: {count} NOTIFY characteristics ({known} of {} known RIVAL channels), use --all for everything",
+                protocol::RIVAL_CHANNELS.len()
+            )
+        }
+        _ => format!("all {count} NOTIFY/INDICATE characteristics"),
+    };
+    Ok((targets, description))
 }
 
 /// Pushes into `subscribed` so the caller can clean up even if this is cancelled.
@@ -126,28 +178,86 @@ mod tests {
 
     use super::*;
 
-    fn characteristic(short: u16, properties: CharPropFlags) -> Characteristic {
+    fn characteristic(uuid: Uuid, properties: CharPropFlags) -> Characteristic {
         Characteristic {
-            uuid: uuid_from_u16(short),
+            uuid,
             service_uuid: uuid_from_u16(0x180d),
             properties,
             descriptors: BTreeSet::new(),
         }
     }
 
-    #[test]
-    fn selects_notifying_characteristics() {
-        let services = BTreeSet::from([Service {
-            uuid: uuid_from_u16(0x180d),
+    fn service(uuid: Uuid, characteristics: &[(Uuid, CharPropFlags)]) -> Service {
+        Service {
+            uuid,
             primary: true,
-            characteristics: BTreeSet::from([
-                characteristic(0x2a37, CharPropFlags::NOTIFY),
-                characteristic(0x2a38, CharPropFlags::READ),
-            ]),
-        }]);
-        let all = select_targets(&services, None).map(|targets| targets.len());
-        assert_eq!(all.ok(), Some(1));
-        assert!(select_targets(&services, Some(uuid_from_u16(0x2a38))).is_err());
-        assert!(select_targets(&services, Some(uuid_from_u16(0x2a19))).is_err());
+            characteristics: characteristics
+                .iter()
+                .map(|&(uuid, properties)| characteristic(uuid, properties))
+                .collect(),
+        }
+    }
+
+    fn heart_rate() -> Service {
+        service(
+            uuid_from_u16(0x180d),
+            &[
+                (uuid_from_u16(0x2a37), CharPropFlags::NOTIFY),
+                (uuid_from_u16(0x2a38), CharPropFlags::READ),
+                (uuid_from_u16(0x2a39), CharPropFlags::INDICATE),
+            ],
+        )
+    }
+
+    fn watch() -> BTreeSet<Service> {
+        let mut channels: Vec<(Uuid, CharPropFlags)> = protocol::RIVAL_CHANNELS
+            .iter()
+            .map(|&uuid| {
+                let flags = CharPropFlags::WRITE_WITHOUT_RESPONSE | CharPropFlags::NOTIFY;
+                (uuid, flags)
+            })
+            .collect();
+        channels.push((uuid_from_u16(0x1234), CharPropFlags::WRITE));
+        BTreeSet::from([heart_rate(), service(protocol::RIVAL_SERVICE, &channels)])
+    }
+
+    fn selected(services: &BTreeSet<Service>, selection: Selection) -> Vec<Uuid> {
+        let (targets, _) = select_targets(services, selection).expect("targets");
+        let mut uuids: Vec<Uuid> = targets.iter().map(|c| c.uuid).collect();
+        uuids.sort();
+        uuids
+    }
+
+    #[test]
+    fn default_picks_only_the_rival_channels() {
+        let mut expected = protocol::RIVAL_CHANNELS.to_vec();
+        expected.sort();
+        assert_eq!(selected(&watch(), Selection::new(None, false)), expected);
+    }
+
+    #[test]
+    fn default_without_rival_service_picks_everything_notifying() {
+        let services = BTreeSet::from([heart_rate()]);
+        let expected = [uuid_from_u16(0x2a37), uuid_from_u16(0x2a39)];
+        assert_eq!(selected(&services, Selection::new(None, false)), expected);
+    }
+
+    #[test]
+    fn all_and_only_selections() {
+        assert_eq!(selected(&watch(), Selection::new(None, true)).len(), 7);
+        let heart = uuid_from_u16(0x2a37);
+        let only = Selection::new(Some(heart), false);
+        assert_eq!(selected(&watch(), only), [heart]);
+        for missing in [0x2a38, 0x2a19] {
+            let selection = Selection::Only(uuid_from_u16(missing));
+            assert!(select_targets(&watch(), selection).is_err());
+        }
+    }
+
+    #[test]
+    fn rival_service_without_notify_does_not_fall_back() {
+        let silent = service(protocol::RIVAL_SERVICE, &[]);
+        let services = BTreeSet::from([heart_rate(), silent]);
+        assert!(select_targets(&services, Selection::Default).is_err());
     }
 }
