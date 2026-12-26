@@ -1,14 +1,32 @@
 # wahoo-rival-cli
 
-Inspect and configure the discontinued Wahoo ELEMNT RIVAL watch over Bluetooth Low Energy. Everything runs locally, no account and no cloud.
+Configure the Wahoo ELEMNT RIVAL without the Wahoo app, and put your own watch face on it.
+
+Wahoo discontinued the RIVAL. I still like mine and still use it, but I missed a few things, a different watch face being one of them. So I reverse engineered the Bluetooth protocol and the update package. Everything runs on your computer, no account and no cloud.
+
+<img src="docs/images/classic-on-watch.jpg" width="400" alt="The classic face running on an ELEMNT RIVAL">
+
+## Watch faces
+
+These faces are in the repository, drawn here by `watchface preview` with the 64 colors of the watch:
+
+| [classic](faces/classic) | [sport](faces/sport) | [minimal](faces/minimal) |
+| :---: | :---: | :---: |
+| <img src="docs/images/classic.png" width="240" alt="Classic face, gold markers on navy"> | <img src="docs/images/sport.png" width="240" alt="Sport face, orange and white markers on black"> | <img src="docs/images/minimal.png" width="240" alt="Minimal face, thin white hands on black"> |
+| installed on a watch | preview only | preview only |
+
+The watch adds the date, the second hand and the widgets on top. Colors look duller on the real display, as in the photo. See [Custom watch faces](#custom-watch-faces) to make or install one.
 
 ## Status
 
-The CLI reads the watch and changes a few settings: watch face, accent color, light mode, notification badge and five widgets. It only writes fields that were seen in a capture of the official app, and it never sends firmware.
+| Feature | State |
+| --- | --- |
+| Read device information, battery and settings | works |
+| Change watch face, accent color, light mode, notification badge and five widgets | works, each write was read back from the watch |
+| Preview a custom face | works, offline |
+| Install a custom face | worked on one watch, read the risk below |
 
-Tested on an ELEMNT RIVAL with firmware 1.57.8. Each write was read back over a new connection and then reverted.
-
-The GATT map is confirmed on an ELEMNT RIVAL with hardware revision 6 and firmware 1.57.8.
+Tested on one ELEMNT RIVAL, hardware revision 6 and firmware 1.57.8. Over Bluetooth, the CLI only writes fields that were seen in a capture of the official app.
 
 ## Requirements
 
@@ -71,17 +89,25 @@ A key that is not in the file is left alone on the watch. You can edit the file 
 
 The watch talks to one phone or computer at a time. Turn Bluetooth off on the phone first. After a command ends, the watch can take a few seconds to show up again. If it is not found, retry with a longer `--timeout`.
 
-## Preview a custom face
+## Custom watch faces
 
-`watchface preview` checks the images of a custom Utility Analog face and draws it as a PNG, in the 64 colors of the watch. It works offline and sends nothing to the watch.
+A custom face replaces the images of Utility Analog. The firmware code stays the same.
+
+To make one, copy a folder from [faces](faces) and edit its four PNG files, keeping their sizes. Then check the images and draw the face, offline:
 
 ```sh
 wahoo-rival-cli watchface preview faces/classic --time 10:10 --out classic.png
 ```
 
-[faces](faces) has three examples: `minimal`, `sport` and `classic`. To make your own, copy one of them and edit the four PNG files, keeping their sizes. [docs/watch-faces.md](docs/watch-faces.md) has the format.
+To install it, `watchface build` puts the images in a copy of the official 1.57.8 update package, which you download from Wahoo:
 
-`watchface build` puts the images in a copy of the official 1.57.8 update package. It has not been tried on a watch yet, and a failed install may not be recoverable. Read the same document first.
+```sh
+wahoo-rival-cli watchface build --package update --face faces/classic --images-version 1.0.24 --out new-update
+```
+
+You copy the result to the watch over USB and start the update on the watch. The CLI never does that part.
+
+**A failed install may not be recoverable.** If it is interrupted, the watch can lose its images, and the way back was not tested. Read [docs/watch-faces.md](docs/watch-faces.md) before you install anything. It has the image format, the steps and the rescue package.
 
 ## Decode a phone capture
 
@@ -95,9 +121,10 @@ Traffic of other devices in the capture is counted on stderr, never printed. Whe
 
 A capture holds private data. Keep it out of the repository, `.gitignore` already skips the usual extensions.
 
-## Protocol notes
+## Documentation
 
-See [docs/protocol.md](docs/protocol.md).
+- [docs/protocol.md](docs/protocol.md): the Bluetooth protocol
+- [docs/watch-faces.md](docs/watch-faces.md): the face images, the update package and how the watch installs it
 
 ## Disclaimer
 
