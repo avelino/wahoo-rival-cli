@@ -99,10 +99,11 @@ To make one, copy a folder from [faces](faces) and edit its four PNG files, keep
 wahoo-rival-cli watchface preview faces/classic --time 10:10 --out classic.png
 ```
 
-To install it, `watchface build` puts the images in a copy of the official 1.57.8 update package, which you download from Wahoo:
+To install it, `watchface build` puts the images in a copy of the official 1.57.8 update package. There is a copy in [firmware](firmware):
 
 ```sh
-wahoo-rival-cli watchface build --package update --face faces/classic --images-version 1.0.24 --out new-update
+unzip firmware/RNNR_HW06_1.57.8.zip -d official
+wahoo-rival-cli watchface build --package official/update --face faces/classic --images-version 1.0.24 --out new-update
 ```
 
 You copy the result to the watch over USB and start the update on the watch. The CLI never does that part.
@@ -128,4 +129,4 @@ A capture holds private data. Keep it out of the repository, `.gitignore` alread
 
 ## Disclaimer
 
-This project is not affiliated with, endorsed by or supported by Wahoo.
+This project is not affiliated with, endorsed by or supported by Wahoo. The file in [firmware](firmware) belongs to Wahoo and is not covered by the license of this project.

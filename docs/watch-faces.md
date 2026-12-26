@@ -34,7 +34,15 @@ The faces are code in the firmware. The parts that can be replaced are PNG files
 
 ## Update package
 
-The official 1.57.8 package for hardware revision 6 is public. Its address is in the [manifest](https://bolt.wahoofitness.com/rnnr_hw06/version.json) that Wahoo publishes. The zip has an `update` folder with one folder per component and these files:
+The official 1.57.8 package for hardware revision 6 is public. Its address is in the [manifest](https://bolt.wahoofitness.com/rnnr_hw06/version.json) that Wahoo publishes. An unmodified copy is in [firmware](../firmware), in case the download goes away. To check a copy from anywhere else:
+
+```
+file    RNNR_HW06_1.57.8.zip
+size    7134589 bytes
+sha256  2c44a84697e26a0f8e1f6ae5d91fb9695e9306aa55cdc83688779aca256682f9
+```
+
+The zip has an `update` folder with one folder per component and these files:
 
 - `package.bin`: `format:u32` (3), `hardware:u32` (6), 4 unused bytes, then 14 records of `major:u16 minor:u16 patch:u16 pad:u16 crc32:u32 length:u32`, little endian. The order is package, MediaTek application, four GNSS files, nRF52 bootloader, nRF52 application, Epson application, Epson header, font list, fonts, image list, images.
 - `package.crc32`: CRC-32 of `package.bin` and its length, both `u32`.
