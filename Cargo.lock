@@ -1079,6 +1079,7 @@ dependencies = [
  "btleplug",
  "chrono",
  "clap",
+ "crc32fast",
  "futures",
  "hex",
  "png",

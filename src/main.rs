@@ -4,6 +4,7 @@ mod commands;
 mod config;
 mod face;
 mod local;
+mod package;
 mod protocol;
 mod report;
 mod trace;

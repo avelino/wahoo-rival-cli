@@ -5,6 +5,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use uuid::Uuid;
 
 use crate::config::{Accent, Change, Face, LightMode, Widget};
+use crate::package::Version;
 use crate::protocol;
 
 #[derive(Debug, Parser)]
@@ -93,6 +94,31 @@ pub enum WatchfaceCommand {
     /// Nothing is sent to the watch. The second hand, the date and the widgets are
     /// drawn by the firmware and are not in the preview.
     Preview(PreviewArgs),
+    /// Build an update package with custom images, without touching the watch
+    ///
+    /// Starts from the official 1.57.8 package and changes only the images and
+    /// their version, so the other components stay as installed. The CLI does not
+    /// install it.
+    Build(BuildArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct BuildArgs {
+    /// Folder of the official package, the one with package.bin
+    #[arg(long, value_name = "DIR")]
+    pub package: PathBuf,
+
+    /// Folder with the images of the face. Without it, the official images are kept
+    #[arg(long, value_name = "DIR")]
+    pub face: Option<PathBuf>,
+
+    /// Version of the images, which must differ from the one on the watch
+    #[arg(long, value_name = "VERSION")]
+    pub images_version: Version,
+
+    /// Folder to create
+    #[arg(long, value_name = "DIR")]
+    pub out: PathBuf,
 }
 
 #[derive(Debug, Args)]
@@ -495,6 +521,26 @@ mod tests {
             );
         }
         assert!(parse(&argv[..2]).is_err());
+    }
+
+    #[test]
+    fn watchface_build_flags() {
+        let argv = [
+            "watchface",
+            "build",
+            "--package",
+            "update",
+            "--images-version",
+            "1.0.24",
+            "--out",
+            "new",
+        ];
+        let Ok(Command::Watchface(WatchfaceCommand::Build(args))) = parse(&argv) else {
+            panic!("watchface build did not parse");
+        };
+        assert_eq!(args.images_version, Version::new(1, 0, 24));
+        assert!(args.face.is_none());
+        assert!(parse(&argv[..6]).is_err());
     }
 
     #[test]

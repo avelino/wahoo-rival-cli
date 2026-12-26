@@ -73,13 +73,15 @@ The watch talks to one phone or computer at a time. Turn Bluetooth off on the ph
 
 ## Preview a custom face
 
-`watchface preview` checks the images of a custom Utility Analog face and draws it as a PNG, in the 64 colors of the watch. It works offline and sends nothing to the watch. Installing a custom face is not supported yet.
+`watchface preview` checks the images of a custom Utility Analog face and draws it as a PNG, in the 64 colors of the watch. It works offline and sends nothing to the watch.
 
 ```sh
 wahoo-rival-cli watchface preview faces/classic --time 10:10 --out classic.png
 ```
 
 [faces](faces) has three examples: `minimal`, `sport` and `classic`. To make your own, copy one of them and edit the four PNG files, keeping their sizes. [docs/watch-faces.md](docs/watch-faces.md) has the format.
+
+`watchface build` puts the images in a copy of the official 1.57.8 update package. It has not been tried on a watch yet, and a failed install may not be recoverable. Read the same document first.
 
 ## Decode a phone capture
 

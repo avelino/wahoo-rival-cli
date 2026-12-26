@@ -1,8 +1,8 @@
 # Watch faces
 
-How the RIVAL draws its analog faces, and what an image needs to fit. This comes from static analysis of firmware 1.1.41, the only version available so far. The watch it was compared with runs 1.57.8, so check it again before installing anything.
+How the RIVAL draws its analog faces, what an image needs to fit, and how the watch installs images. This comes from static analysis of firmware 1.57.8 and 1.1.41. None of it was tried on a watch yet.
 
-The CLI cannot install a face. `watchface preview` works offline.
+The CLI prepares files on the computer. It never copies them to the watch.
 
 ## Images
 
@@ -32,6 +32,28 @@ The faces are code in the firmware. The parts that can be replaced are PNG files
 - Partly transparent pixels are blended linearly. Fully opaque or fully transparent pixels avoid the question.
 - The display starts black.
 
-## Installing
+## Update package
 
-Not supported. The firmware installs images through the same update package that carries the rest of the firmware, and it installs any component whose version differs from the installed one, older versions included. A wrong package could downgrade the watch.
+The official 1.57.8 package for hardware revision 6 is public. Its address is in the [manifest](https://bolt.wahoofitness.com/rnnr_hw06/version.json) that Wahoo publishes. The zip has an `update` folder with one folder per component and these files:
+
+- `package.bin`: `format:u32` (3), `hardware:u32` (6), 4 unused bytes, then 14 records of `major:u16 minor:u16 patch:u16 pad:u16 crc32:u32 length:u32`, little endian. The order is package, MediaTek application, four GNSS files, nRF52 bootloader, nRF52 application, Epson application, Epson header, font list, fonts, image list, images.
+- `package.crc32`: CRC-32 of `package.bin` and its length, both `u32`.
+
+The `fonts` and `images` records cover every file of the matching `file_list.txt`, joined in list order. There is no signature.
+
+`watchface build` starts from that package and changes only the images and the images record:
+
+```sh
+wahoo-rival-cli watchface build --package update --face faces/classic --images-version 1.0.24 --out new-update
+```
+
+## How the watch installs it
+
+- The package goes in `/update` on the USB disk. The watch checks it after the disk is ejected. One missing or wrong file rejects the whole package.
+- A component is installed when its version differs from the installed one, older versions included. A package from another release would replace the firmware, so `watchface build` accepts only the official 1.57.8.
+- An images install sends all 43 images to the display chip again, whichever changed.
+- The new version is stored at the end, even when an image failed. If the upload is cut before that, the images are hidden and the old version is still reported. A package with that same version is then skipped.
+
+So before the first install, build a rescue package: no `--face`, and an images version that was never used, such as 1.0.99. It puts the official images back in both cases.
+
+It is not known whether the watch still opens its USB disk with the images missing. Every way back depends on that.
