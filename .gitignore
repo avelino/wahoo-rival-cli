@@ -1,2 +1,7 @@
 /target
 /rival-gatt*.json
+# Phone captures hold serial numbers, tokens and traffic of other devices
+*.pklg
+*.pcap
+*.pcapng
+*.btsnoop

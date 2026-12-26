@@ -1,8 +1,11 @@
 mod ble;
 mod cli;
 mod commands;
+mod config;
+mod local;
 mod protocol;
 mod report;
+mod trace;
 
 use std::process::ExitCode;
 

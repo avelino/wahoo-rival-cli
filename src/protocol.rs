@@ -23,9 +23,11 @@ const BODY_SENSOR_LOCATION: u16 = 0x2a38;
 
 /// Vendor service of the ELEMNT RIVAL. The KICKR SNAP exposes it too.
 pub const RIVAL_SERVICE: Uuid = wahoo(0xa026_ee06);
-/// NOTIFY channels of `RIVAL_SERVICE`. The role of each one is unknown.
+/// Channel that reads and writes the settings of the watch.
+pub const CONFIG_CHANNEL: Uuid = wahoo(0xa026_e019);
+/// NOTIFY channels of `RIVAL_SERVICE`. See docs/protocol.md for their roles.
 pub const RIVAL_CHANNELS: [Uuid; 5] = [
-    wahoo(0xa026_e019),
+    CONFIG_CHANNEL,
     wahoo(0xa026_e01c),
     wahoo(0xa026_e022),
     wahoo(0xa026_e023),
@@ -120,11 +122,11 @@ static KNOWN: &[Known] = &[
     wahoo_service(0xa026_ee0b, "Wahoo advanced FTMS"),
     wahoo_char(0xa026_e037, "Wahoo vendor characteristic e037"),
     wahoo_service(0xa026_ee06, "Wahoo ELEMNT RIVAL vendor service ee06"),
-    wahoo_char(0xa026_e019, "Wahoo RIVAL channel e019 (role unknown)"),
+    wahoo_char(0xa026_e019, "Wahoo RIVAL channel e019 (configuration)"),
     wahoo_char(0xa026_e01c, "Wahoo RIVAL channel e01c (role unknown)"),
     wahoo_char(0xa026_e022, "Wahoo RIVAL channel e022 (role unknown)"),
-    wahoo_char(0xa026_e023, "Wahoo RIVAL channel e023 (role unknown)"),
-    wahoo_char(0xa026_e036, "Wahoo RIVAL channel e036 (role unknown)"),
+    wahoo_char(0xa026_e023, "Wahoo RIVAL channel e023 (workouts, probable)"),
+    wahoo_char(0xa026_e036, "Wahoo RIVAL channel e036 (files)"),
     wahoo_service(0xa026_ee07, "Wahoo Fitness Trainer Control"),
     wahoo_service(0xa026_ee0c, "Wahoo vendor service ee0c"),
     wahoo_char(0xa026_e038, "Wahoo vendor characteristic e038"),
@@ -155,6 +157,11 @@ pub fn classify(uuid: Uuid) -> Classification {
         (Class::Unknown, None)
     };
     Classification { class, name }
+}
+
+/// The 16 bits that tell vendor UUIDs apart, as in `e019`.
+pub fn short_name(uuid: Uuid) -> String {
+    format!("{:04x}", (uuid.as_u128() >> 96) as u16)
 }
 
 fn is_vendor_service(uuid: Uuid) -> bool {
@@ -470,17 +477,23 @@ mod tests {
     fn classifies_rival_vendor_uuids() {
         let cases = [
             ("a026ee06", "Wahoo ELEMNT RIVAL vendor service ee06"),
-            ("a026e019", "Wahoo RIVAL channel e019 (role unknown)"),
+            ("a026e019", "Wahoo RIVAL channel e019 (configuration)"),
             ("a026e01c", "Wahoo RIVAL channel e01c (role unknown)"),
             ("a026e022", "Wahoo RIVAL channel e022 (role unknown)"),
-            ("a026e023", "Wahoo RIVAL channel e023 (role unknown)"),
-            ("a026e036", "Wahoo RIVAL channel e036 (role unknown)"),
+            ("a026e023", "Wahoo RIVAL channel e023 (workouts, probable)"),
+            ("a026e036", "Wahoo RIVAL channel e036 (files)"),
         ];
         for (prefix, name) in cases {
             let found = classify(uuid(&format!("{prefix}-0a7d-4ab3-97fa-f1500f9feb8b")));
             assert_eq!(found.class, Class::WahooVendor, "{prefix}");
             assert_eq!(found.name, Some(name));
         }
+    }
+
+    #[test]
+    fn shortens_channel_names() {
+        let names = RIVAL_CHANNELS.map(short_name);
+        assert_eq!(names, ["e019", "e01c", "e022", "e023", "e036"]);
     }
 
     #[test]

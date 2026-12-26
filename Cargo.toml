@@ -3,7 +3,7 @@ name = "wahoo-rival-cli"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Read-only BLE inspection CLI for the Wahoo ELEMNT RIVAL"
+description = "Inspect and configure the Wahoo ELEMNT RIVAL over BLE"
 repository = "https://github.com/avelino/wahoo-rival-cli"
 
 [dependencies]
@@ -16,4 +16,5 @@ hex = "0.4.3"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "signal", "time"] }
+toml_edit = { version = "0.25.22", features = ["serde"] }
 uuid = { version = "1.30.0", features = ["serde"] }

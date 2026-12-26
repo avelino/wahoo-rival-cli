@@ -1,10 +1,12 @@
 # wahoo-rival-cli
 
-Inspect, and later configure, the discontinued Wahoo ELEMNT RIVAL watch over Bluetooth Low Energy. Everything runs locally, no account and no cloud.
+Inspect and configure the discontinued Wahoo ELEMNT RIVAL watch over Bluetooth Low Energy. Everything runs locally, no account and no cloud.
 
 ## Status
 
-v0.1 is read-only. It never writes a characteristic and never sends firmware or configuration commands. `monitor` subscribes to notifications, which is the only thing it changes on the watch.
+The CLI reads the watch and changes a few settings: watch face, accent color, light mode, notification badge and five widgets. It only writes fields that were seen in a capture of the official app, and it never sends firmware.
+
+Tested on an ELEMNT RIVAL with firmware 1.57.8. Each write was read back over a new connection and then reverted.
 
 The GATT map is confirmed on an ELEMNT RIVAL with hardware revision 6 and firmware 1.57.8.
 
@@ -36,6 +38,50 @@ On a device with the RIVAL vendor service `a026ee06`, `monitor` subscribes only 
 If the watch does not show up, disconnect it from the phone and try again. Use `--id` or `--name` when more than one device matches.
 
 `rival-gatt.json` may contain the serial number, review it before sharing. Reading a protected characteristic may make macOS ask to pair.
+
+## Change settings
+
+The settings live in `~/.config/wahoo-rival.toml`. The `set` commands edit that file, and `config sync` writes the differences to the watch.
+
+```sh
+wahoo-rival-cli config pull                      # watch to file
+wahoo-rival-cli color set red                    # file only
+wahoo-rival-cli watchface set utility-digital
+wahoo-rival-cli widget set heart-rate on
+wahoo-rival-cli config set light-mode auto
+wahoo-rival-cli config set notification-badge off
+wahoo-rival-cli config sync --dry-run            # print the frames
+wahoo-rival-cli config sync                      # file to watch
+```
+
+```toml
+watch_face = "simple-analog"
+accent_color = "blue"
+light_mode = "auto"
+notification_badge = false
+
+[widgets]
+battery = false
+heart-rate = true
+```
+
+A key that is not in the file is left alone on the watch. You can edit the file by hand, comments are kept.
+
+`sync` waits for the watch to acknowledge each write and to send the new value back. `--dry-run` still connects and asks for the current settings, because it has to know what differs. `config dump` prints what the watch has now. With `--raw` it also prints every field as hex, which can include private data.
+
+The watch talks to one phone or computer at a time. Turn Bluetooth off on the phone first. After a command ends, the watch can take a few seconds to show up again. If it is not found, retry with a longer `--timeout`.
+
+## Decode a phone capture
+
+`decode-trace` reads a PacketLogger `.pklg` capture of the official app and prints the frames on the five RIVAL channels, in capture order and with their direction. It does not use Bluetooth.
+
+```sh
+./target/release/wahoo-rival-cli decode-trace capture.pklg --json
+```
+
+Traffic of other devices in the capture is counted on stderr, never printed. When the phone skipped GATT discovery, the channels are unknown: pass `--map e019=0x0025` once per channel, using a map that an earlier capture printed. If two connections use those handles, the command stops and asks for `--connection`. A Wahoo trainer that has the same channels is not told apart from the watch.
+
+A capture holds private data. Keep it out of the repository, `.gitignore` already skips the usual extensions.
 
 ## Protocol notes
 

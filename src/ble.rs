@@ -1,5 +1,4 @@
-//! All Bluetooth I/O. Only read operations and notification subscriptions are
-//! exposed; write support should arrive as new, explicit methods.
+//! All Bluetooth I/O. `Session::send_config` is the only write.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -11,11 +10,12 @@ use anyhow::{Context, Result, anyhow, bail};
 use btleplug::api::Manager as _;
 use btleplug::api::Peripheral as _;
 use btleplug::api::{
-    Central, CentralState, Characteristic, ScanFilter, Service, ValueNotification,
+    Central, CentralState, Characteristic, ScanFilter, Service, ValueNotification, WriteType,
 };
 use btleplug::platform::{Adapter, Manager, Peripheral};
 use futures::Stream;
 use tokio::time::{Instant, sleep, timeout};
+use uuid::Uuid;
 
 use crate::cli::DeviceArgs;
 use crate::protocol::{self, DeviceInfo, Selector};
@@ -24,6 +24,8 @@ const STATE_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(30);
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
+/// Opcode and handle, in front of the value in every ATT write.
+const ATT_HEADER: usize = 3;
 
 const PERMISSION_HINT: &str = "On macOS, allow your terminal app in System Settings, \
     Privacy and Security, Bluetooth. On Linux, check that BlueZ is running";
@@ -184,7 +186,8 @@ async fn find(args: &DeviceArgs, verbose: bool) -> Result<Found> {
         .context("the selected device disappeared")
 }
 
-/// A connected device. The peripheral stays private so callers cannot write to it.
+/// A connected device. The peripheral stays private so every write goes through
+/// `send_config`.
 pub struct Session {
     info: DeviceInfo,
     peripheral: Peripheral,
@@ -248,6 +251,41 @@ impl Session {
             .await
             .context("subscribe timed out")??;
         Ok(())
+    }
+
+    /// Largest value that fits in one write without response.
+    pub fn max_write(&self) -> usize {
+        usize::from(self.peripheral.mtu()).saturating_sub(ATT_HEADER)
+    }
+
+    /// Writes frames to the configuration channel, in order.
+    pub async fn send_config(&self, frames: &[Vec<u8>]) -> Result<()> {
+        let channel = self.config_channel()?;
+        for frame in frames {
+            let write = self
+                .peripheral
+                .write(&channel, frame, WriteType::WithoutResponse);
+            timeout(IO_TIMEOUT, write)
+                .await
+                .context("write timed out")?
+                .context("write failed")?;
+        }
+        Ok(())
+    }
+
+    pub fn config_channel(&self) -> Result<Characteristic> {
+        self.rival_channel(protocol::CONFIG_CHANNEL)
+    }
+
+    pub fn rival_channel(&self, uuid: Uuid) -> Result<Characteristic> {
+        self.peripheral
+            .characteristics()
+            .into_iter()
+            .find(|c| c.service_uuid == protocol::RIVAL_SERVICE && c.uuid == uuid)
+            .with_context(|| {
+                let name = protocol::short_name(uuid);
+                format!("this device has no RIVAL channel {name}")
+            })
     }
 
     pub async fn unsubscribe(&self, characteristic: &Characteristic) -> Result<()> {

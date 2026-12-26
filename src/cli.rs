@@ -1,13 +1,14 @@
 use std::path::PathBuf;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use uuid::Uuid;
 
+use crate::config::{Accent, Change, Face, LightMode, Widget};
 use crate::protocol;
 
 #[derive(Debug, Parser)]
 #[command(name = "wahoo-rival-cli", version)]
-#[command(about = "Read-only BLE inspection of the Wahoo ELEMNT RIVAL")]
+#[command(about = "Inspect and configure the Wahoo ELEMNT RIVAL over BLE")]
 pub struct Cli {
     /// Print progress details on stderr
     #[arg(short, long, global = true)]
@@ -31,6 +32,134 @@ pub enum Command {
     /// NOTIFY characteristics of that service only. Any other device is
     /// monitored on every NOTIFY and INDICATE characteristic.
     Monitor(MonitorArgs),
+    /// Print the RIVAL frames of a PacketLogger capture, without Bluetooth
+    ///
+    /// Only the five RIVAL channels are printed. Traffic of other devices in
+    /// the capture is counted, never shown. A Wahoo trainer with the same channels
+    /// is not told apart from the watch.
+    DecodeTrace(DecodeTraceArgs),
+    /// Settings of the watch and of ~/.config/wahoo-rival.toml
+    #[command(subcommand)]
+    Config(ConfigCommand),
+    /// Choose the watch face in the settings file
+    #[command(subcommand)]
+    Watchface(WatchfaceCommand),
+    /// Choose the accent color in the settings file
+    #[command(subcommand)]
+    Color(ColorCommand),
+    /// Turn a watch face widget on or off in the settings file
+    #[command(subcommand)]
+    Widget(WidgetCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ConfigCommand {
+    /// Print the settings of the watch
+    Dump(DumpArgs),
+    /// Copy the settings of the watch into the settings file
+    Pull(PullArgs),
+    /// Write to the watch what differs from the settings file
+    Sync(SyncArgs),
+    /// Change a setting that has no command of its own in the settings file
+    #[command(subcommand)]
+    Set(SettingCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SettingCommand {
+    /// Light mode of the workout screens
+    LightMode {
+        #[arg(value_enum)]
+        mode: LightMode,
+    },
+    /// Notification badge on the watch face
+    NotificationBadge {
+        #[arg(value_enum)]
+        state: Switch,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum WatchfaceCommand {
+    /// Edit the settings file, `config sync` applies it
+    Set {
+        #[arg(value_enum)]
+        face: Face,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ColorCommand {
+    /// Edit the settings file, `config sync` applies it
+    Set {
+        #[arg(value_enum)]
+        color: Accent,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum WidgetCommand {
+    /// Edit the settings file, `config sync` applies it
+    Set {
+        #[arg(value_enum)]
+        widget: Widget,
+        #[arg(value_enum)]
+        state: Switch,
+    },
+}
+
+impl SettingCommand {
+    pub fn change(self) -> Change {
+        match self {
+            Self::LightMode { mode } => Change::LightMode(mode),
+            Self::NotificationBadge { state } => Change::Badge(state.is_on()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Switch {
+    On,
+    Off,
+}
+
+impl Switch {
+    pub fn is_on(self) -> bool {
+        self == Self::On
+    }
+}
+
+#[derive(Debug, Args)]
+pub struct DumpArgs {
+    #[command(flatten)]
+    pub device: DeviceArgs,
+
+    /// Also print every field as hex. It can hold private data, such as location
+    #[arg(long)]
+    pub raw: bool,
+
+    /// Print JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct PullArgs {
+    #[command(flatten)]
+    pub device: DeviceArgs,
+}
+
+#[derive(Debug, Args)]
+pub struct SyncArgs {
+    #[command(flatten)]
+    pub device: DeviceArgs,
+
+    /// Print the frames as hex and do not change the watch
+    ///
+    /// It still connects and asks for the current settings, to know what
+    /// differs.
+    #[arg(long)]
+    pub dry_run: bool,
 }
 
 #[derive(Debug, Args)]
@@ -129,6 +258,49 @@ pub struct MonitorArgs {
     pub json: bool,
 }
 
+#[derive(Debug, Args)]
+pub struct DecodeTraceArgs {
+    /// PacketLogger capture (.pklg)
+    #[arg(value_name = "FILE")]
+    pub file: PathBuf,
+
+    /// Value handle of a channel, for captures without GATT discovery (repeatable)
+    #[arg(long, value_name = "CHANNEL=HANDLE", value_parser = parse_channel_handle)]
+    pub map: Vec<(u16, Uuid)>,
+
+    /// Apply --map only to this connection handle
+    #[arg(long, value_name = "HANDLE", value_parser = parse_handle, requires = "map")]
+    pub connection: Option<u16>,
+
+    /// Print one JSON object per line
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Accepts decimal or `0x` hexadecimal.
+fn parse_handle(input: &str) -> Result<u16, String> {
+    let parsed = match input.strip_prefix("0x") {
+        Some(digits) => u16::from_str_radix(digits, 16),
+        None => input.parse(),
+    };
+    parsed.map_err(|err| format!("invalid handle '{input}': {err}"))
+}
+
+/// Parses `e019=0x25` into the handle and the channel UUID.
+fn parse_channel_handle(input: &str) -> Result<(u16, Uuid), String> {
+    let (name, handle) = input
+        .split_once('=')
+        .ok_or("use CHANNEL=HANDLE, for example e019=0x25")?;
+    let channel = protocol::RIVAL_CHANNELS
+        .into_iter()
+        .find(|&uuid| protocol::short_name(uuid).eq_ignore_ascii_case(name))
+        .ok_or_else(|| format!("unknown RIVAL channel '{name}'"))?;
+    match parse_handle(handle)? {
+        0 => Err("handle 0 is reserved".to_string()),
+        handle => Ok((handle, channel)),
+    }
+}
+
 fn parse_pattern(input: &str) -> Result<String, String> {
     if input.trim().is_empty() {
         return Err("value must not be empty".to_string());
@@ -222,6 +394,89 @@ mod tests {
         assert_eq!(args.characteristic, protocol::parse_uuid("2a37").ok());
         assert_eq!(args.duration, 60);
         assert!(args.json);
+    }
+
+    #[test]
+    fn decode_trace_flags() {
+        let argv = [
+            "decode-trace",
+            "a.pklg",
+            "--map",
+            "e019=0x25",
+            "--map",
+            "E01C=40",
+            "--connection",
+            "0x41",
+            "--json",
+        ];
+        let Ok(Command::DecodeTrace(args)) = parse(&argv) else {
+            panic!("decode-trace did not parse");
+        };
+        assert_eq!(args.file, PathBuf::from("a.pklg"));
+        let [e019, e01c, ..] = protocol::RIVAL_CHANNELS;
+        assert_eq!(args.map, [(0x25, e019), (40, e01c)]);
+        assert_eq!(args.connection, Some(0x41));
+        assert!(args.json);
+        for map in ["e019", "e019=", "beef=1", "e019=0x10000", "e019=0"] {
+            assert!(
+                parse(&["decode-trace", "a", "--map", map]).is_err(),
+                "{map}"
+            );
+        }
+        assert!(parse(&["decode-trace"]).is_err());
+    }
+
+    #[test]
+    fn set_commands() {
+        let Ok(Command::Color(ColorCommand::Set { color })) = parse(&["color", "set", "red"])
+        else {
+            panic!("color set did not parse");
+        };
+        assert_eq!(color, Accent::Red);
+        let argv = ["watchface", "set", "utility-digital"];
+        let Ok(Command::Watchface(WatchfaceCommand::Set { face })) = parse(&argv) else {
+            panic!("watchface set did not parse");
+        };
+        assert_eq!(face, Face::UtilityDigital);
+        let argv = ["widget", "set", "heart-rate", "off"];
+        let Ok(Command::Widget(WidgetCommand::Set { widget, state })) = parse(&argv) else {
+            panic!("widget set did not parse");
+        };
+        assert_eq!((widget, state.is_on()), (Widget::HeartRate, false));
+    }
+
+    #[test]
+    fn config_commands() {
+        let Ok(Command::Config(ConfigCommand::Dump(args))) = parse(&["config", "dump"]) else {
+            panic!("config dump did not parse");
+        };
+        assert!(!args.raw && !args.json);
+        let argv = ["config", "sync", "--dry-run", "--name", "rival"];
+        let Ok(Command::Config(ConfigCommand::Sync(args))) = parse(&argv) else {
+            panic!("config sync did not parse");
+        };
+        assert!(args.dry_run);
+        assert_eq!(args.device.name.as_deref(), Some("rival"));
+        let pull = parse(&["config", "pull"]);
+        assert!(matches!(pull, Ok(Command::Config(ConfigCommand::Pull(_)))));
+        for (argv, expected) in [
+            (["light-mode", "auto"], Change::LightMode(LightMode::Auto)),
+            (["notification-badge", "on"], Change::Badge(true)),
+        ] {
+            let argv = ["config", "set", argv[0], argv[1]];
+            let Ok(Command::Config(ConfigCommand::Set(setting))) = parse(&argv) else {
+                panic!("{argv:?} did not parse");
+            };
+            assert_eq!(setting.change(), expected);
+        }
+        for argv in [
+            &["config"][..],
+            &["config", "set", "0x3b", "05"],
+            &["color", "set", "pink"],
+            &["widget", "set", "steps"],
+        ] {
+            assert!(parse(argv).is_err(), "{argv:?}");
+        }
     }
 
     #[test]
