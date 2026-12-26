@@ -6,7 +6,7 @@ Inspect, and later configure, the discontinued Wahoo ELEMNT RIVAL watch over Blu
 
 v0.1 is read-only. It never writes a characteristic and never sends firmware or configuration commands. `monitor` subscribes to notifications, which is the only thing it changes on the watch.
 
-Not tested on a RIVAL yet.
+The GATT map is confirmed on an ELEMNT RIVAL with hardware revision 6 and firmware 1.57.8.
 
 ## Requirements
 
@@ -30,6 +30,8 @@ The binary is at `target/release/wahoo-rival-cli`.
 ./target/release/wahoo-rival-cli inspect --read --json --out rival-gatt.json
 ./target/release/wahoo-rival-cli monitor --duration 60
 ```
+
+On a device with the RIVAL vendor service `a026ee06`, `monitor` subscribes only to the NOTIFY characteristics of that service. Use `--all` for every NOTIFY and INDICATE characteristic, such as heart rate and battery, or `--char <UUID>` for a single one. A device without `ee06` is monitored on all of them.
 
 If the watch does not show up, disconnect it from the phone and try again. Use `--id` or `--name` when more than one device matches.
 
