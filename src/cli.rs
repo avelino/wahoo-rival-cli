@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use chrono::NaiveTime;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use uuid::Uuid;
 
@@ -41,7 +42,7 @@ pub enum Command {
     /// Settings of the watch and of ~/.config/wahoo-rival.toml
     #[command(subcommand)]
     Config(ConfigCommand),
-    /// Choose the watch face in the settings file
+    /// Choose the watch face, or preview one made of your own images
     #[command(subcommand)]
     Watchface(WatchfaceCommand),
     /// Choose the accent color in the settings file
@@ -86,6 +87,31 @@ pub enum WatchfaceCommand {
         #[arg(value_enum)]
         face: Face,
     },
+    /// Check the images of a custom Utility Analog face and draw it, offline
+    ///
+    /// The folder needs uaback.png, ua-hour.png, ua-min.png and ua-cap.png.
+    /// Nothing is sent to the watch. The second hand, the date and the widgets are
+    /// drawn by the firmware and are not in the preview.
+    Preview(PreviewArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct PreviewArgs {
+    /// Folder with the images
+    #[arg(value_name = "DIR")]
+    pub dir: PathBuf,
+
+    /// PNG file to write, replaced if it exists
+    #[arg(long, value_name = "FILE", default_value = "preview.png")]
+    pub out: PathBuf,
+
+    /// Time to show, as HH:MM
+    #[arg(long, default_value = "10:10", value_parser = parse_time)]
+    pub time: NaiveTime,
+
+    /// Size of each pixel of the watch in the PNG
+    #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u8).range(1..=8))]
+    pub scale: u8,
 }
 
 #[derive(Debug, Subcommand)]
@@ -277,6 +303,11 @@ pub struct DecodeTraceArgs {
     pub json: bool,
 }
 
+fn parse_time(input: &str) -> Result<NaiveTime, String> {
+    NaiveTime::parse_from_str(input, "%H:%M")
+        .map_err(|_| "use HH:MM, for example 10:10".to_string())
+}
+
 /// Accepts decimal or `0x` hexadecimal.
 fn parse_handle(input: &str) -> Result<u16, String> {
     let parsed = match input.strip_prefix("0x") {
@@ -443,6 +474,27 @@ mod tests {
             panic!("widget set did not parse");
         };
         assert_eq!((widget, state.is_on()), (Widget::HeartRate, false));
+    }
+
+    #[test]
+    fn watchface_preview_defaults_and_flags() {
+        let argv = ["watchface", "preview", "faces/classic"];
+        let Ok(Command::Watchface(WatchfaceCommand::Preview(args))) = parse(&argv) else {
+            panic!("watchface preview did not parse");
+        };
+        assert_eq!(args.dir, PathBuf::from("faces/classic"));
+        assert_eq!(args.out, PathBuf::from("preview.png"));
+        assert_eq!(
+            (args.time.to_string().as_str(), args.scale),
+            ("10:10:00", 2)
+        );
+        for flags in [["--time", "24:00"], ["--time", "noon"], ["--scale", "0"]] {
+            assert!(
+                parse(&[&argv[..], &flags[..]].concat()).is_err(),
+                "{flags:?}"
+            );
+        }
+        assert!(parse(&argv[..2]).is_err());
     }
 
     #[test]

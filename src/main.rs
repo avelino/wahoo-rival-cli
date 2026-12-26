@@ -2,6 +2,7 @@ mod ble;
 mod cli;
 mod commands;
 mod config;
+mod face;
 mod local;
 mod protocol;
 mod report;

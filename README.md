@@ -71,6 +71,16 @@ A key that is not in the file is left alone on the watch. You can edit the file 
 
 The watch talks to one phone or computer at a time. Turn Bluetooth off on the phone first. After a command ends, the watch can take a few seconds to show up again. If it is not found, retry with a longer `--timeout`.
 
+## Preview a custom face
+
+`watchface preview` checks the images of a custom Utility Analog face and draws it as a PNG, in the 64 colors of the watch. It works offline and sends nothing to the watch. Installing a custom face is not supported yet.
+
+```sh
+wahoo-rival-cli watchface preview faces/classic --time 10:10 --out classic.png
+```
+
+[faces](faces) has three examples: `minimal`, `sport` and `classic`. To make your own, copy one of them and edit the four PNG files, keeping their sizes. [docs/watch-faces.md](docs/watch-faces.md) has the format.
+
 ## Decode a phone capture
 
 `decode-trace` reads a PacketLogger `.pklg` capture of the official app and prints the frames on the five RIVAL channels, in capture order and with their direction. It does not use Bluetooth.

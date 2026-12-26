@@ -4,6 +4,7 @@ mod info;
 mod inspect;
 mod monitor;
 mod scan;
+mod watchface;
 
 use anyhow::Result;
 
@@ -22,6 +23,7 @@ pub async fn run(cli: Cli) -> Result<()> {
         Command::Config(ConfigCommand::Sync(args)) => config::sync(args, cli.verbose).await,
         Command::Config(ConfigCommand::Set(setting)) => config::set(setting.change()),
         Command::Watchface(WatchfaceCommand::Set { face }) => config::set(Change::Face(face)),
+        Command::Watchface(WatchfaceCommand::Preview(args)) => watchface::preview(&args),
         Command::Color(ColorCommand::Set { color }) => config::set(Change::Accent(color)),
         Command::Widget(WidgetCommand::Set { widget, state }) => {
             config::set(Change::Widget(widget, state.is_on()))
