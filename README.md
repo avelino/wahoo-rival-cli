@@ -10,10 +10,10 @@ Wahoo discontinued the RIVAL. I still like mine and still use it, but I missed a
 
 These faces are in the repository, drawn here by `watchface preview` with the 64 colors of the watch:
 
-| [classic](faces/classic) | [sport](faces/sport) | [minimal](faces/minimal) |
-| :---: | :---: | :---: |
-| <img src="docs/images/classic.png" width="240" alt="Classic face, gold markers on navy"> | <img src="docs/images/sport.png" width="240" alt="Sport face, orange and white markers on black"> | <img src="docs/images/minimal.png" width="240" alt="Minimal face, thin white hands on black"> |
-| installed on a watch | preview only | preview only |
+| [classic](faces/classic) | [sport](faces/sport) | [minimal](faces/minimal) | [onyx](faces/onyx) |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/images/classic.png" width="200" alt="Classic face, gold markers on navy"> | <img src="docs/images/sport.png" width="200" alt="Sport face, orange and white markers on black"> | <img src="docs/images/minimal.png" width="200" alt="Minimal face, thin white hands on black"> | <img src="docs/images/onyx.png" width="200" alt="Onyx face, fluted gold bezel and gold hands on black"> |
+| installed on a watch | preview only | preview only | preview only |
 
 The watch adds the date, the second hand and the widgets on top. Colors look duller on the real display, as in the photo. See [Custom watch faces](#custom-watch-faces) to make or install one.
 
